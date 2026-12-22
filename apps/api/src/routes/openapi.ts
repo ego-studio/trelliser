@@ -63,6 +63,11 @@ export function buildOpenApiSpec() {
         get: { summary: 'List plant beds with dimensions, plants, and latest AI canopy %' },
         post: { summary: 'Create a plant bed with physical dimensions' },
       },
+      '/api/v1/beds/{bedId}': {
+        get: { summary: 'Get a plant bed with plants, harvests, care logs, photos, and AI growth history' },
+        patch: { summary: 'Update a plant bed (name, dimensions, type, sun exposure, soil, or notes)' },
+        delete: { summary: 'Delete a plant bed and its associated records' },
+      },
       '/api/v1/beds/{bedId}/plants': {
         post: { summary: 'Add an individual plant/planting onto a bed' },
       },

@@ -25,6 +25,7 @@ import {
 } from 'recharts';
 import { formatDimensionsCm, formatLengthCm, formatWeight } from '@trelliser/shared';
 import { BedBlueprint } from '../components/BedBlueprint';
+import { BedFormPanel, type BedFormPayload } from '../components/BedFormPanel';
 import { QuickLogPanel, type QuickLogMode } from '../components/QuickLogPanel';
 import { useAppContext } from '../context/LocationContext';
 import { api, photoUrl } from '../lib/api';
@@ -37,6 +38,8 @@ export function BedDetailPage() {
   const { unitSystem } = useAppContext();
 
   const [logMode, setLogMode] = useState<QuickLogMode | null>(null);
+  const [showEditBed, setShowEditBed] = useState(false);
+  const [bedFormError, setBedFormError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'plants' | 'growth' | 'harvests' | 'care'>('plants');
   const [growthMetric, setGrowthMetric] = useState<'both' | 'height' | 'spread'>('both');
   const [selectedPlantId, setSelectedPlantId] = useState<string | null>(null);
@@ -228,6 +231,23 @@ export function BedDetailPage() {
     },
   });
 
+  const updateBedMutation = useMutation({
+    mutationFn: (payload: BedFormPayload) => {
+      setBedFormError(null);
+      return api.updateBed(bedId!, { ...payload });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['bed', bedId] }),
+        qc.invalidateQueries({ queryKey: ['beds'] }),
+      ]);
+      setShowEditBed(false);
+    },
+    onError: (err) => {
+      setBedFormError(err instanceof Error ? err.message : 'Failed to update plant bed');
+    },
+  });
+
   const deleteBedMutation = useMutation({
     mutationFn: () => api.deleteBed(bedId!),
     onSuccess: async () => {
@@ -383,6 +403,7 @@ export function BedDetailPage() {
               {formatDimensionsCm(bed.lengthCm, bed.widthCm, unitSystem)}
               {bed.heightCm ? ` × ${bed.heightCm} cm` : ''} · {bed.bedType.replace('_', ' ')} ·{' '}
               {bed.sunExposure.replace('_', ' ')}
+              {bed.soilType ? ` · ${bed.soilType}` : ''}
             </p>
           </div>
         </div>
@@ -390,28 +411,57 @@ export function BedDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setLogMode(logMode === 'harvest' ? null : 'harvest')}
+            onClick={() => {
+              setBedFormError(null);
+              setShowEditBed((v) => {
+                if (!v) setLogMode(null);
+                return !v;
+              });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded px-3 py-2 text-xs font-semibold ${
+              showEditBed
+                ? 'bg-[var(--ink)] text-white'
+                : 'border border-[var(--border)] bg-white text-[var(--ink)] hover:bg-[#eef2ef]'
+            }`}
+          >
+            <Pencil className="h-3.5 w-3.5" /> Edit Bed
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowEditBed(false);
+              setLogMode(logMode === 'harvest' ? null : 'harvest');
+            }}
             className="inline-flex items-center gap-1.5 rounded bg-[var(--harvest)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--harvest-hover)]"
           >
             <Scale className="h-3.5 w-3.5" /> Harvest
           </button>
           <button
             type="button"
-            onClick={() => setLogMode(logMode === 'watering' ? null : 'watering')}
+            onClick={() => {
+              setShowEditBed(false);
+              setLogMode(logMode === 'watering' ? null : 'watering');
+            }}
             className="inline-flex items-center gap-1.5 rounded bg-[var(--growth)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--growth-hover)]"
           >
             <Droplets className="h-3.5 w-3.5" /> Water
           </button>
           <button
             type="button"
-            onClick={() => setLogMode(logMode === 'fertilising' ? null : 'fertilising')}
+            onClick={() => {
+              setShowEditBed(false);
+              setLogMode(logMode === 'fertilising' ? null : 'fertilising');
+            }}
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--ink)] hover:bg-[#eef2ef]"
           >
             <Sprout className="h-3.5 w-3.5" /> Fertilise
           </button>
           <button
             type="button"
-            onClick={() => setLogMode(logMode === 'photo' ? null : 'photo')}
+            onClick={() => {
+              setShowEditBed(false);
+              setLogMode(logMode === 'photo' ? null : 'photo');
+            }}
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--ink)] hover:bg-[#eef2ef]"
           >
             <Camera className="h-3.5 w-3.5" /> Bed Photo
@@ -420,6 +470,20 @@ export function BedDetailPage() {
       </header>
 
       <div className="flex flex-col gap-5 p-5 lg:p-7">
+        {showEditBed && (
+          <BedFormPanel
+            key={bed.id}
+            initialBed={bed}
+            isSubmitting={updateBedMutation.isPending}
+            error={bedFormError}
+            onSubmit={(payload) => updateBedMutation.mutate(payload)}
+            onCancel={() => {
+              setShowEditBed(false);
+              setBedFormError(null);
+            }}
+          />
+        )}
+
         {logMode && (
           <QuickLogPanel
             mode={logMode}
@@ -430,6 +494,12 @@ export function BedDetailPage() {
             bedPlants={plants}
             onClose={() => setLogMode(null)}
           />
+        )}
+
+        {bed.notes && (
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-secondary)]">
+            {bed.notes}
+          </div>
         )}
 
         {/* Top Blueprint + Latest AI Calibration Panel */}

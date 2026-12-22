@@ -8,6 +8,7 @@ import {
   plantTypeSchema,
   pruneTypeSchema,
   updateBedPlantSchema,
+  updateBedSchema,
 } from '@trelliser/shared';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -368,6 +369,27 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
         .returning();
 
       return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'update_bed',
+    'Update a plant bed (name, bedType, physical dimensions, soilType, sunExposure, or notes).',
+    {
+      bedId: z.string().uuid(),
+      ...updateBedSchema.shape,
+    },
+    async ({ bedId, ...updates }) => {
+      const bed = await db.query.plantBeds.findFirst({ where: eq(plantBeds.id, bedId) });
+      if (!bed) throw new Error('Plant bed not found');
+      await assertLocationAccess(auth, bed.locationId, 'editor');
+      const [updated] = await db
+        .update(plantBeds)
+        .set({ ...updates, updatedAt: new Date() })
+        .where(eq(plantBeds.id, bedId))
+        .returning();
+      if (!updated) throw new Error('Plant bed not found');
+      return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );
 

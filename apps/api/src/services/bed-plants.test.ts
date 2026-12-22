@@ -49,7 +49,10 @@ const mockState = vi.hoisted(() => ({
     bedType: 'raised',
     lengthCm: 240,
     widthCm: 120,
-    heightCm: 45,
+    heightCm: 45 as number | null,
+    soilType: 'Loam + Compost' as string | null,
+    sunExposure: 'partial_shade',
+    notes: 'South fence' as string | null,
   },
   photo: {
     id: '55555555-5555-4555-8555-555555555555',
@@ -60,6 +63,7 @@ const mockState = vi.hoisted(() => ({
   },
   plants: [] as MockPlantRow[],
   measurements: [] as MockMeasurementRow[],
+  lastBedSetValues: null as Record<string, unknown> | null,
   lastPlantSetValues: null as Record<string, unknown> | null,
   measurementUpdateCount: 0,
   transactionCount: 0,
@@ -81,7 +85,7 @@ function extractUuids(node: unknown, out: string[] = []): string[] {
 }
 
 vi.mock('../db/index.js', async () => {
-  const { bedPlants, photoGrowthAnalyses, plantGrowthMeasurements } = await import(
+  const { bedPlants, photoGrowthAnalyses, plantBeds, plantGrowthMeasurements } = await import(
     '../db/schema.js'
   );
 
@@ -92,6 +96,14 @@ vi.mock('../db/index.js', async () => {
           return {
             where(whereExpr: unknown) {
               const ids = extractUuids(whereExpr);
+              if (table === plantBeds) {
+                mockState.lastBedSetValues = values;
+                if (ids.includes(mockState.bed.id)) {
+                  Object.assign(mockState.bed, values);
+                  return { returning: async () => [{ ...mockState.bed }] };
+                }
+                return { returning: async () => [] };
+              }
               if (table === bedPlants) {
                 mockState.lastPlantSetValues = values;
                 const target = mockState.plants.find(
@@ -151,6 +163,9 @@ vi.mock('../db/index.js', async () => {
       transaction: async <T>(fn: (tx: ReturnType<typeof makeTx>) => Promise<T>): Promise<T> => {
         mockState.transactionCount += 1;
         return fn(makeTx());
+      },
+      update(table: unknown) {
+        return makeTx().update(table);
       },
       insert(table: unknown) {
         return {
@@ -243,6 +258,19 @@ import { resolveMeasurementPlantNames, updateBedPlant } from './bed-plants.js';
 import { analyzeBedPhotoGrowth } from './growth-vision.js';
 
 function seedFixture() {
+  mockState.bed = {
+    id: BED_ID,
+    locationId: '22222222-2222-4222-8222-222222222222',
+    name: 'Raised Bed A',
+    bedType: 'greenhouse',
+    lengthCm: 240,
+    widthCm: 120,
+    heightCm: 45,
+    soilType: 'Loam + Compost',
+    sunExposure: 'partial_shade',
+    notes: 'South fence',
+  };
+  mockState.lastBedSetValues = null;
   mockState.lastPlantSetValues = null;
   mockState.measurementUpdateCount = 0;
   mockState.transactionCount = 0;
@@ -319,6 +347,35 @@ function seedFixture() {
 describe('bed plant partial PATCH, transactional rename sync, and canonical vision names', () => {
   beforeEach(() => {
     seedFixture();
+  });
+
+  it('partial PATCH /beds/:bedId updates specified bed fields without resetting omitted defaults', async () => {
+    const app = new Hono();
+    app.route('/api/v1', bedRoutes);
+
+    const res = await app.request(`/api/v1/beds/${BED_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Greenhouse Bed 1', lengthCm: 300, heightCm: null }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { bed: typeof mockState.bed };
+
+    expect(mockState.lastBedSetValues).toBeTruthy();
+    expect(Object.keys(mockState.lastBedSetValues!).sort()).toEqual([
+      'heightCm',
+      'lengthCm',
+      'name',
+      'updatedAt',
+    ]);
+    expect(body.bed.name).toBe('Greenhouse Bed 1');
+    expect(body.bed.lengthCm).toBe(300);
+    expect(body.bed.widthCm).toBe(120);
+    expect(body.bed.heightCm).toBeNull();
+    expect(body.bed.bedType).toBe('greenhouse');
+    expect(body.bed.sunExposure).toBe('partial_shade');
+    expect(body.bed.soilType).toBe('Loam + Compost');
   });
 
   it('partial PATCH /beds/:bedId/plants/:plantId keeps omitted fields and syncs only renamed plant measurements', async () => {

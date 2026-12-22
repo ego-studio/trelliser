@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Grid2x2, Plus, Sparkles, X } from 'lucide-react';
 import { formatDimensionsCm, formatWeight } from '@trelliser/shared';
+import { BedFormPanel, type BedFormPayload } from '../components/BedFormPanel';
 import { useAppContext } from '../context/LocationContext';
 import { api } from '../lib/api';
 
@@ -10,15 +11,7 @@ export function BedsPage() {
   const qc = useQueryClient();
   const { activeLocation, activeLocationId, unitSystem } = useAppContext();
   const [showAdd, setShowAdd] = useState(false);
-
-  const [name, setName] = useState('');
-  const [bedType, setBedType] = useState('raised');
-  const [lengthCm, setLengthCm] = useState('240');
-  const [widthCm, setWidthCm] = useState('120');
-  const [heightCm, setHeightCm] = useState('45');
-  const [soilType, setSoilType] = useState('Loam + Compost');
-  const [sunExposure, setSunExposure] = useState('full_sun');
-  const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['beds', activeLocationId],
@@ -27,25 +20,19 @@ export function BedsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      api.createBed(activeLocationId!, {
-        name: name.trim(),
-        bedType,
-        lengthCm: Number(lengthCm),
-        widthCm: Number(widthCm),
-        heightCm: heightCm ? Number(heightCm) : null,
-        soilType: soilType.trim() || null,
-        sunExposure,
-        notes: notes.trim() || null,
-      }),
+    mutationFn: (payload: BedFormPayload) => {
+      setFormError(null);
+      return api.createBed(activeLocationId!, { ...payload });
+    },
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['beds', activeLocationId] }),
         qc.invalidateQueries({ queryKey: ['locations'] }),
       ]);
-      setName('');
-      setNotes('');
       setShowAdd(false);
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : 'Failed to create plant bed');
     },
   });
 
@@ -59,12 +46,6 @@ export function BedsPage() {
 
   const beds = data?.beds ?? [];
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    createMutation.mutate();
-  };
-
   return (
     <div className="flex flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--canvas)] px-5 py-3.5 lg:min-h-[68px] lg:px-7">
@@ -76,7 +57,10 @@ export function BedsPage() {
         </div>
         <button
           type="button"
-          onClick={() => setShowAdd((v) => !v)}
+          onClick={() => {
+            setFormError(null);
+            setShowAdd((v) => !v);
+          }}
           className="inline-flex items-center gap-1.5 rounded bg-[var(--growth)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--growth-hover)]"
         >
           {showAdd ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -86,125 +70,16 @@ export function BedsPage() {
 
       <div className="flex flex-col gap-5 p-5 lg:p-7">
         {showAdd && (
-          <form
-            onSubmit={handleSubmit}
-            className="panel-reveal rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5"
-          >
-            <h2 className="mb-1 text-sm font-bold text-[var(--ink)]">New Plant Bed</h2>
-            <p className="mb-4 text-xs text-[var(--ink-secondary)]">
-              Exact physical dimensions power the scaled 2D bed blueprint and serve as the real-world
-              scale ruler for Vision AI photo growth tracking.
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Bed Name *
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Raised Bed A"
-                  className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Bed Type
-                <select
-                  value={bedType}
-                  onChange={(e) => setBedType(e.target.value)}
-                  className="rounded border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--ink)]"
-                >
-                  <option value="raised">Raised Bed</option>
-                  <option value="in_ground">In-Ground Plot</option>
-                  <option value="container">Container / Planter</option>
-                  <option value="greenhouse">Greenhouse Bed</option>
-                  <option value="trellis">Trellis Row</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Length (cm) *
-                <input
-                  type="number"
-                  required
-                  min="10"
-                  step="any"
-                  value={lengthCm}
-                  onChange={(e) => setLengthCm(e.target.value)}
-                  className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Width (cm) *
-                <input
-                  type="number"
-                  required
-                  min="10"
-                  step="any"
-                  value={widthCm}
-                  onChange={(e) => setWidthCm(e.target.value)}
-                  className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Height / Depth (cm)
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={heightCm}
-                  onChange={(e) => setHeightCm(e.target.value)}
-                  className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Sun Exposure
-                <select
-                  value={sunExposure}
-                  onChange={(e) => setSunExposure(e.target.value)}
-                  className="rounded border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--ink)]"
-                >
-                  <option value="full_sun">Full Sun (6h+)</option>
-                  <option value="partial_shade">Partial Shade</option>
-                  <option value="shade">Shade</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Soil / Mix
-                <input
-                  type="text"
-                  value={soilType}
-                  onChange={(e) => setSoilType(e.target.value)}
-                  className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                Notes
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Drip timer 06:00 daily"
-                  className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
-                />
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAdd(false)}
-                className="rounded border border-[var(--border)] px-3.5 py-2 text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="rounded bg-[var(--growth)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--growth-hover)]"
-              >
-                {createMutation.isPending ? 'Saving...' : 'Create Plant Bed'}
-              </button>
-            </div>
-          </form>
+          <BedFormPanel
+            key="create"
+            isSubmitting={createMutation.isPending}
+            error={formError}
+            onSubmit={(payload) => createMutation.mutate(payload)}
+            onCancel={() => {
+              setShowAdd(false);
+              setFormError(null);
+            }}
+          />
         )}
 
         {isLoading ? (
@@ -221,7 +96,10 @@ export function BedsPage() {
             </p>
             <button
               type="button"
-              onClick={() => setShowAdd(true)}
+              onClick={() => {
+                setFormError(null);
+                setShowAdd(true);
+              }}
               className="mt-4 inline-flex items-center gap-1.5 rounded bg-[var(--growth)] px-4 py-2 text-xs font-semibold text-white"
             >
               <Plus className="h-3.5 w-3.5" /> Add First Plant Bed
