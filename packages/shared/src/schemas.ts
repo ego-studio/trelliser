@@ -55,18 +55,23 @@ export const apiKeyScopeSchema = z.enum(['read', 'write', 'weather:write']);
 
 // --- Locations ---
 
-export const createLocationSchema = z.object({
+const locationBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional().nullable(),
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
-  timezone: z.string().min(1).max(64).default('UTC'),
+  timezone: z.string().min(1).max(64),
   elevationM: z.number().min(-500).max(9000).optional().nullable(),
   hardinessZone: z.string().max(32).optional().nullable(),
+  weatherAutoSync: z.boolean(),
+});
+
+export const createLocationSchema = locationBaseSchema.extend({
+  timezone: z.string().min(1).max(64).default('UTC'),
   weatherAutoSync: z.boolean().default(true),
 });
 
-export const updateLocationSchema = createLocationSchema.partial();
+export const updateLocationSchema = locationBaseSchema.partial();
 
 export const addLocationMemberSchema = z.object({
   email: z.string().email(),
@@ -110,11 +115,11 @@ export const weatherSyncRequestSchema = z.object({
 
 // --- Trees ---
 
-export const createTreeSchema = z.object({
+const treeBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   species: z.string().max(120).optional().nullable(),
   variety: z.string().max(120).optional().nullable(),
-  treeType: treeTypeSchema.default('fruit'),
+  treeType: treeTypeSchema,
   rootstock: z.string().max(120).optional().nullable(),
   plantedDate: z
     .string()
@@ -122,33 +127,43 @@ export const createTreeSchema = z.object({
     .optional()
     .nullable(),
   nurserySource: z.string().max(160).optional().nullable(),
-  status: treeStatusSchema.default('active'),
+  status: treeStatusSchema,
   locationNotes: z.string().max(500).optional().nullable(),
   notes: z.string().max(4000).optional().nullable(),
 });
 
-export const updateTreeSchema = createTreeSchema.partial();
+export const createTreeSchema = treeBaseSchema.extend({
+  treeType: treeTypeSchema.default('fruit'),
+  status: treeStatusSchema.default('active'),
+});
+
+export const updateTreeSchema = treeBaseSchema.partial();
 
 // --- Plant Beds & Bed Plants ---
 
-export const createBedSchema = z.object({
+const bedBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  bedType: bedTypeSchema.default('raised'),
+  bedType: bedTypeSchema,
   lengthCm: z.number().positive().max(10000),
   widthCm: z.number().positive().max(10000),
   heightCm: z.number().positive().max(500).optional().nullable(),
   soilType: z.string().max(120).optional().nullable(),
-  sunExposure: sunExposureSchema.default('full_sun'),
+  sunExposure: sunExposureSchema,
   notes: z.string().max(4000).optional().nullable(),
 });
 
-export const updateBedSchema = createBedSchema.partial();
+export const createBedSchema = bedBaseSchema.extend({
+  bedType: bedTypeSchema.default('raised'),
+  sunExposure: sunExposureSchema.default('full_sun'),
+});
 
-export const createBedPlantSchema = z.object({
+export const updateBedSchema = bedBaseSchema.partial();
+
+const bedPlantBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  plantType: plantTypeSchema.default('vegetable'),
+  plantType: plantTypeSchema,
   variety: z.string().max(120).optional().nullable(),
-  count: z.number().int().min(1).max(10000).default(1),
+  count: z.number().int().min(1).max(10000),
   plantedDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -159,14 +174,20 @@ export const createBedPlantSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .nullable(),
-  status: plantStatusSchema.default('growing'),
+  status: plantStatusSchema,
   posXCm: z.number().min(0).max(10000).optional().nullable(),
   posYCm: z.number().min(0).max(10000).optional().nullable(),
   footprintCm: z.number().positive().max(2000).optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
 });
 
-export const updateBedPlantSchema = createBedPlantSchema.partial();
+export const createBedPlantSchema = bedPlantBaseSchema.extend({
+  plantType: plantTypeSchema.default('vegetable'),
+  count: z.number().int().min(1).max(10000).default(1),
+  status: plantStatusSchema.default('growing'),
+});
+
+export const updateBedPlantSchema = bedPlantBaseSchema.partial();
 
 // --- Harvests ---
 
@@ -279,5 +300,6 @@ export type WeatherDayInput = z.infer<typeof weatherDayInputSchema>;
 export type CreateTreeInput = z.infer<typeof createTreeSchema>;
 export type CreateBedInput = z.infer<typeof createBedSchema>;
 export type CreateBedPlantInput = z.infer<typeof createBedPlantSchema>;
+export type UpdateBedPlantInput = z.infer<typeof updateBedPlantSchema>;
 export type CreateHarvestInput = z.infer<typeof createHarvestSchema>;
 export type CreateCareLogInput = z.infer<typeof createCareLogSchema>;

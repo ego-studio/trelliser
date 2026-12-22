@@ -43,7 +43,9 @@ export function BedDetailPage() {
   const [plantFormMode, setPlantFormMode] = useState<
     { type: 'add' } | { type: 'edit'; plantId: string } | null
   >(null);
-  const [placementMode, setPlacementMode] = useState(false);
+  const [placementTarget, setPlacementTarget] = useState<
+    { kind: 'form' } | { kind: 'move'; plantId: string } | null
+  >(null);
 
   // Add / Edit plant form state
   const [pName, setPName] = useState('');
@@ -106,11 +108,12 @@ export function BedDetailPage() {
   const openAddPlantForm = () => {
     if (plantFormMode?.type === 'add') {
       setPlantFormMode(null);
-      setPlacementMode(false);
+      setPlacementTarget(null);
       return;
     }
     resetPlantForm();
     setPlantFormMode({ type: 'add' });
+    setPlacementTarget(null);
     setActiveTab('plants');
   };
 
@@ -129,7 +132,7 @@ export function BedDetailPage() {
     setPlantFormError(null);
     setSelectedPlantId(plant.id);
     setPlantFormMode({ type: 'edit', plantId: plant.id });
-    setPlacementMode(false);
+    setPlacementTarget(null);
     setActiveTab('plants');
   };
 
@@ -145,7 +148,7 @@ export function BedDetailPage() {
       ]);
       resetPlantForm();
       setPlantFormMode(null);
-      setPlacementMode(false);
+      setPlacementTarget(null);
     },
     onError: (err) => {
       setPlantFormError(err instanceof Error ? err.message : 'Failed to add plant');
@@ -163,7 +166,7 @@ export function BedDetailPage() {
         qc.invalidateQueries({ queryKey: ['beds'] }),
       ]);
       setPlantFormMode(null);
-      setPlacementMode(false);
+      setPlacementTarget(null);
     },
     onError: (err) => {
       setPlantFormError(err instanceof Error ? err.message : 'Failed to update plant');
@@ -180,9 +183,12 @@ export function BedDetailPage() {
     mutationFn: (plantId: string) => api.deleteBedPlant(bedId!, plantId),
     onSuccess: async (_res, plantId) => {
       if (selectedPlantId === plantId) setSelectedPlantId(null);
+      if (placementTarget?.kind === 'move' && placementTarget.plantId === plantId) {
+        setPlacementTarget(null);
+      }
       if (plantFormMode?.type === 'edit' && plantFormMode.plantId === plantId) {
         setPlantFormMode(null);
-        setPlacementMode(false);
+        setPlacementTarget(null);
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['bed', bedId] }),
@@ -246,13 +252,14 @@ export function BedDetailPage() {
 
   const lengthUnit = unitSystem === 'imperial' ? 'in' : 'cm';
 
-  // Build time-series growth chart keyed by stable plant ID (falling back to name only for unlinked readings)
+  // Build time-series growth chart keyed by stable plant ID and bucketed by ISO date (YYYY-MM-DD)
   const { growthChartData, measuredPlantSeries } = useMemo(() => {
-    const byDate = new Map<string, Record<string, string | number>>();
+    const byIsoDate = new Map<string, { measuredDate: Date; row: Record<string, string | number> }>();
     const seriesMap = new Map<
       string,
       { label: string; hasHeight: boolean; hasSpread: boolean }
     >();
+    const years = new Set<number>();
     const convertLength = (cm: number) =>
       unitSystem === 'imperial' ? Number((cm / 2.54).toFixed(1)) : Number(cm.toFixed(1));
 
@@ -267,24 +274,40 @@ export function BedDetailPage() {
       };
       existing.label = label;
 
-      const day = new Date(m.measuredAt).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-      });
-      const row = byDate.get(day) ?? { date: day };
+      const measuredDate = new Date(m.measuredAt);
+      const yyyy = measuredDate.getFullYear();
+      const mm = String(measuredDate.getMonth() + 1).padStart(2, '0');
+      const dd = String(measuredDate.getDate()).padStart(2, '0');
+      const isoDay = `${yyyy}-${mm}-${dd}`;
+      years.add(yyyy);
+
+      const entry = byIsoDate.get(isoDay) ?? { measuredDate, row: { isoDate: isoDay } };
       if (m.estimatedHeightCm != null) {
-        row[`${seriesKey}::height`] = convertLength(m.estimatedHeightCm);
+        entry.row[`${seriesKey}::height`] = convertLength(m.estimatedHeightCm);
         existing.hasHeight = true;
       }
       if (m.estimatedSpreadCm != null) {
-        row[`${seriesKey}::spread`] = convertLength(m.estimatedSpreadCm);
+        entry.row[`${seriesKey}::spread`] = convertLength(m.estimatedSpreadCm);
         existing.hasSpread = true;
       }
       seriesMap.set(seriesKey, existing);
-      byDate.set(day, row);
+      byIsoDate.set(isoDay, entry);
     }
+
+    const includeYear = years.size > 1;
+    const rows = Array.from(byIsoDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, { measuredDate, row }]) => ({
+        ...row,
+        date: measuredDate.toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          ...(includeYear ? { year: 'numeric' } : {}),
+        }),
+      }));
+
     return {
-      growthChartData: Array.from(byDate.values()),
+      growthChartData: rows,
       measuredPlantSeries: Array.from(seriesMap.entries()).map(([key, info]) => ({
         key,
         ...info,
@@ -316,14 +339,19 @@ export function BedDetailPage() {
       : null;
 
   const handleCoordinateClick = (x: number, y: number) => {
-    if (plantFormMode) {
+    if (!placementTarget) return;
+    if (placementTarget.kind === 'form') {
       setPPosX(String(x));
       setPPosY(String(y));
-      setPlacementMode(false);
-    } else if (selectedPlant) {
-      movePlantMutation.mutate({ plantId: selectedPlant.id, x, y });
-      setPlacementMode(false);
+      setPlacementTarget(null);
+      return;
     }
+    movePlantMutation.mutate({ plantId: placementTarget.plantId, x, y });
+    if (plantFormMode?.type === 'edit' && plantFormMode.plantId === placementTarget.plantId) {
+      setPPosX(String(x));
+      setPPosY(String(y));
+    }
+    setPlacementTarget(null);
   };
 
   const handlePlantFormSubmit = (e: FormEvent) => {
@@ -419,7 +447,7 @@ export function BedDetailPage() {
                       onClick={() => {
                         if (editingPlant?.id === selectedPlant.id) {
                           setPlantFormMode(null);
-                          setPlacementMode(false);
+                          setPlacementTarget(null);
                         } else {
                           openEditPlantForm(selectedPlant);
                         }
@@ -435,15 +463,23 @@ export function BedDetailPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPlacementMode((v) => !v)}
+                      onClick={() =>
+                        setPlacementTarget((curr) =>
+                          curr?.kind === 'move' && curr.plantId === selectedPlant.id
+                            ? null
+                            : { kind: 'move', plantId: selectedPlant.id },
+                        )
+                      }
                       className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
-                        placementMode
+                        placementTarget?.kind === 'move' &&
+                        placementTarget.plantId === selectedPlant.id
                           ? 'bg-[var(--growth)] text-white'
                           : 'border border-[var(--border)] bg-white text-[var(--ink)] hover:bg-[#eef2ef]'
                       }`}
                     >
                       <Crosshair className="h-3.5 w-3.5" />
-                      {placementMode
+                      {placementTarget?.kind === 'move' &&
+                      placementTarget.plantId === selectedPlant.id
                         ? `Click grid to place ${selectedPlant.name}`
                         : `Move ${selectedPlant.name}`}
                     </button>
@@ -466,11 +502,14 @@ export function BedDetailPage() {
               plants={plants}
               latestMeasurements={latestMeasurementByPlant}
               selectedPlantId={selectedPlantId}
-              onSelectPlant={(p: BedPlantItem) =>
-                setSelectedPlantId((curr) => (curr === p.id ? null : p.id))
-              }
-              onClickCoordinates={placementMode ? handleCoordinateClick : undefined}
-              placementMode={placementMode}
+              onSelectPlant={(p: BedPlantItem) => {
+                setSelectedPlantId((curr) => (curr === p.id ? null : p.id));
+                setPlacementTarget((curr) =>
+                  curr?.kind === 'move' && curr.plantId !== p.id ? null : curr,
+                );
+              }}
+              onClickCoordinates={placementTarget ? handleCoordinateClick : undefined}
+              placementMode={Boolean(placementTarget)}
               unitSystem={unitSystem}
             />
           </div>
@@ -607,15 +646,21 @@ export function BedDetailPage() {
                   </h3>
                   <button
                     type="button"
-                    onClick={() => setPlacementMode((v) => !v)}
+                    onClick={() =>
+                      setPlacementTarget((curr) =>
+                        curr?.kind === 'form' ? null : { kind: 'form' },
+                      )
+                    }
                     className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
-                      placementMode
+                      placementTarget?.kind === 'form'
                         ? 'bg-[var(--growth)] text-white'
                         : 'border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink)]'
                     }`}
                   >
                     <Crosshair className="h-3.5 w-3.5" />
-                    {placementMode ? 'Click blueprint above...' : 'Pick X/Y on blueprint'}
+                    {placementTarget?.kind === 'form'
+                      ? 'Click blueprint above...'
+                      : 'Pick X/Y on blueprint'}
                   </button>
                 </div>
                 {plantFormError && (
@@ -755,7 +800,7 @@ export function BedDetailPage() {
                     type="button"
                     onClick={() => {
                       setPlantFormMode(null);
-                      setPlacementMode(false);
+                      setPlacementTarget(null);
                       setPlantFormError(null);
                     }}
                     className="rounded border border-[var(--border)] px-3 py-1.5 text-xs font-semibold"

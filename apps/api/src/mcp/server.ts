@@ -5,9 +5,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   careTypeSchema,
-  plantStatusSchema,
   plantTypeSchema,
   pruneTypeSchema,
+  updateBedPlantSchema,
 } from '@trelliser/shared';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -29,6 +29,7 @@ import {
   requireMcpOidcAuth,
 } from '../auth/middleware.js';
 import type { AppVariables, AuthContext } from '../auth/types.js';
+import { resolveMeasurementPlantNames, updateBedPlant } from '../services/bed-plants.js';
 import { analyzeBedPhotoGrowth } from '../services/growth-vision.js';
 import { upsertWeatherDays } from '../services/weather.js';
 
@@ -246,11 +247,6 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
           .orderBy(desc(plantGrowthMeasurements.measuredAt))
           .limit(50),
       ]);
-      const plantNameById = new Map(plants.map((p) => [p.id, p.name]));
-      const resolvedMeasurements = measurements.map((m) => ({
-        ...m,
-        plantName: (m.bedPlantId && plantNameById.get(m.bedPlantId)) || m.plantName,
-      }));
       return {
         content: [
           {
@@ -262,7 +258,7 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
                 harvests: h,
                 careLogs: c,
                 analyses,
-                measurements: resolvedMeasurements,
+                measurements: resolveMeasurementPlantNames(plants, measurements),
               },
               null,
               2,
@@ -406,42 +402,14 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
     {
       bedId: z.string().uuid(),
       plantId: z.string().uuid(),
-      name: z.string().trim().min(1).max(120).optional(),
-      plantType: plantTypeSchema.optional(),
-      variety: z.string().max(120).nullable().optional(),
-      count: z.number().int().min(1).max(10000).optional(),
-      plantedDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .nullable()
-        .optional(),
-      expectedHarvestDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .nullable()
-        .optional(),
-      status: plantStatusSchema.optional(),
-      posXCm: z.number().min(0).max(10000).nullable().optional(),
-      posYCm: z.number().min(0).max(10000).nullable().optional(),
-      footprintCm: z.number().positive().max(2000).nullable().optional(),
-      notes: z.string().max(2000).nullable().optional(),
+      ...updateBedPlantSchema.shape,
     },
     async ({ bedId, plantId, ...updates }) => {
       const bed = await db.query.plantBeds.findFirst({ where: eq(plantBeds.id, bedId) });
       if (!bed) throw new Error('Plant bed not found');
       await assertLocationAccess(auth, bed.locationId, 'editor');
-      const [updated] = await db
-        .update(bedPlants)
-        .set({ ...updates, updatedAt: new Date() })
-        .where(and(eq(bedPlants.id, plantId), eq(bedPlants.bedId, bedId)))
-        .returning();
+      const updated = await updateBedPlant(bedId, plantId, updates);
       if (!updated) throw new Error('Bed plant not found');
-      if (updates.name !== undefined) {
-        await db
-          .update(plantGrowthMeasurements)
-          .set({ plantName: updated.name })
-          .where(eq(plantGrowthMeasurements.bedPlantId, updated.id));
-      }
       return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );
