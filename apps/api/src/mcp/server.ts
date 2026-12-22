@@ -3,7 +3,12 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { careTypeSchema, plantTypeSchema, pruneTypeSchema } from '@trelliser/shared';
+import {
+  careTypeSchema,
+  plantStatusSchema,
+  plantTypeSchema,
+  pruneTypeSchema,
+} from '@trelliser/shared';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import {
@@ -241,12 +246,24 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
           .orderBy(desc(plantGrowthMeasurements.measuredAt))
           .limit(50),
       ]);
+      const plantNameById = new Map(plants.map((p) => [p.id, p.name]));
+      const resolvedMeasurements = measurements.map((m) => ({
+        ...m,
+        plantName: (m.bedPlantId && plantNameById.get(m.bedPlantId)) || m.plantName,
+      }));
       return {
         content: [
           {
             type: 'text',
             text: JSON.stringify(
-              { bed, plants, harvests: h, careLogs: c, analyses, measurements },
+              {
+                bed,
+                plants,
+                harvests: h,
+                careLogs: c,
+                analyses,
+                measurements: resolvedMeasurements,
+              },
               null,
               2,
             ),
@@ -380,6 +397,52 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
         .values({ bedId, ...rest })
         .returning();
       return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'update_bed_plant',
+    'Update an existing plant or planting group on a plant bed (name, variety, count, status, dates, coordinates, footprint, or notes).',
+    {
+      bedId: z.string().uuid(),
+      plantId: z.string().uuid(),
+      name: z.string().trim().min(1).max(120).optional(),
+      plantType: plantTypeSchema.optional(),
+      variety: z.string().max(120).nullable().optional(),
+      count: z.number().int().min(1).max(10000).optional(),
+      plantedDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional(),
+      expectedHarvestDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional(),
+      status: plantStatusSchema.optional(),
+      posXCm: z.number().min(0).max(10000).nullable().optional(),
+      posYCm: z.number().min(0).max(10000).nullable().optional(),
+      footprintCm: z.number().positive().max(2000).nullable().optional(),
+      notes: z.string().max(2000).nullable().optional(),
+    },
+    async ({ bedId, plantId, ...updates }) => {
+      const bed = await db.query.plantBeds.findFirst({ where: eq(plantBeds.id, bedId) });
+      if (!bed) throw new Error('Plant bed not found');
+      await assertLocationAccess(auth, bed.locationId, 'editor');
+      const [updated] = await db
+        .update(bedPlants)
+        .set({ ...updates, updatedAt: new Date() })
+        .where(and(eq(bedPlants.id, plantId), eq(bedPlants.bedId, bedId)))
+        .returning();
+      if (!updated) throw new Error('Bed plant not found');
+      if (updates.name !== undefined) {
+        await db
+          .update(plantGrowthMeasurements)
+          .set({ plantName: updated.name })
+          .where(eq(plantGrowthMeasurements.bedPlantId, updated.id));
+      }
+      return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );
 

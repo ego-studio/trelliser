@@ -162,6 +162,12 @@ bedRoutes.get('/beds/:bedId', requireScope('read'), async (c) => {
       .orderBy(asc(plantGrowthMeasurements.measuredAt)),
   ]);
 
+  const plantNameById = new Map(plants.map((p) => [p.id, p.name]));
+  const resolvedMeasurements = measurements.map((m) => ({
+    ...m,
+    plantName: (m.bedPlantId && plantNameById.get(m.bedPlantId)) || m.plantName,
+  }));
+
   return c.json({
     bed,
     plants,
@@ -169,7 +175,7 @@ bedRoutes.get('/beds/:bedId', requireScope('read'), async (c) => {
     careLogs: bedCare,
     photos: bedPhotos,
     analyses,
-    measurements,
+    measurements: resolvedMeasurements,
   });
 });
 
@@ -238,6 +244,14 @@ bedRoutes.patch('/beds/:bedId/plants/:plantId', requireScope('write'), async (c)
     .returning();
 
   if (!updated) throw new HttpError(404, 'Bed plant not found');
+
+  if (body.name !== undefined) {
+    await db
+      .update(plantGrowthMeasurements)
+      .set({ plantName: updated.name })
+      .where(eq(plantGrowthMeasurements.bedPlantId, updated.id));
+  }
+
   return c.json({ plant: updated });
 });
 
