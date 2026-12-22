@@ -8,6 +8,7 @@ import {
   plantTypeSchema,
   pruneTypeSchema,
   updateBedPlantSchema,
+  updateBedSchema,
 } from '@trelliser/shared';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -30,6 +31,7 @@ import {
 } from '../auth/middleware.js';
 import type { AppVariables, AuthContext } from '../auth/types.js';
 import { resolveMeasurementPlantNames, updateBedPlant } from '../services/bed-plants.js';
+import { updateBed } from '../services/beds.js';
 import { analyzeBedPhotoGrowth } from '../services/growth-vision.js';
 import { upsertWeatherDays } from '../services/weather.js';
 
@@ -368,6 +370,19 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
         .returning();
 
       return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'update_bed',
+    'Update a plant bed (name, bedType, physical dimensions, soilType, sunExposure, or notes).',
+    {
+      bedId: z.string().uuid(),
+      ...updateBedSchema.shape,
+    },
+    async ({ bedId, ...updates }) => {
+      const updated = await updateBed(auth, bedId, updates);
+      return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );
 
