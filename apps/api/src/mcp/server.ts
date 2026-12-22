@@ -31,6 +31,7 @@ import {
 } from '../auth/middleware.js';
 import type { AppVariables, AuthContext } from '../auth/types.js';
 import { resolveMeasurementPlantNames, updateBedPlant } from '../services/bed-plants.js';
+import { updateBed } from '../services/beds.js';
 import { analyzeBedPhotoGrowth } from '../services/growth-vision.js';
 import { upsertWeatherDays } from '../services/weather.js';
 
@@ -380,15 +381,7 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
       ...updateBedSchema.shape,
     },
     async ({ bedId, ...updates }) => {
-      const bed = await db.query.plantBeds.findFirst({ where: eq(plantBeds.id, bedId) });
-      if (!bed) throw new Error('Plant bed not found');
-      await assertLocationAccess(auth, bed.locationId, 'editor');
-      const [updated] = await db
-        .update(plantBeds)
-        .set({ ...updates, updatedAt: new Date() })
-        .where(eq(plantBeds.id, bedId))
-        .returning();
-      if (!updated) throw new Error('Plant bed not found');
+      const updated = await updateBed(auth, bedId, updates);
       return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );

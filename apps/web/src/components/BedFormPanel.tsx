@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { BedType, SunExposure } from '@trelliser/shared';
-import type { PlantBedItem } from '../lib/types';
+import type { BedPlantItem, PlantBedItem } from '../lib/types';
 
-export interface BedFormPayload {
+export type BedFormPayload = {
   name: string;
   bedType: BedType;
   lengthCm: number;
@@ -11,10 +12,11 @@ export interface BedFormPayload {
   soilType: string | null;
   sunExposure: SunExposure;
   notes: string | null;
-}
+};
 
 interface BedFormPanelProps {
   initialBed?: PlantBedItem | null;
+  existingPlants?: BedPlantItem[];
   isSubmitting: boolean;
   error?: string | null;
   onSubmit: (payload: BedFormPayload) => void;
@@ -23,6 +25,7 @@ interface BedFormPanelProps {
 
 export function BedFormPanel({
   initialBed,
+  existingPlants = [],
   isSubmitting,
   error,
   onSubmit,
@@ -48,11 +51,25 @@ export function BedFormPanel({
   );
   const [notes, setNotes] = useState(initialBed?.notes ?? '');
 
+  const parsedLength = Number(lengthCm);
+  const parsedWidth = Number(widthCm);
+  const outOfBoundsPlants = isEdit
+    ? existingPlants.filter(
+        (p) =>
+          (p.posXCm != null &&
+            Number.isFinite(parsedLength) &&
+            parsedLength > 0 &&
+            p.posXCm > parsedLength) ||
+          (p.posYCm != null &&
+            Number.isFinite(parsedWidth) &&
+            parsedWidth > 0 &&
+            p.posYCm > parsedWidth),
+      )
+    : [];
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    const parsedLength = Number(lengthCm);
-    const parsedWidth = Number(widthCm);
     const trimmedHeight = heightCm.trim();
     if (!trimmedName || !Number.isFinite(parsedLength) || !Number.isFinite(parsedWidth)) return;
 
@@ -77,13 +94,26 @@ export function BedFormPanel({
         {isEdit ? `Edit ${initialBed?.name}` : 'New Plant Bed'}
       </h2>
       <p className="mb-4 text-xs text-[var(--ink-secondary)]">
-        Exact physical dimensions power the scaled 2D bed blueprint and serve as the real-world scale
-        ruler for Vision AI photo growth tracking.
+        {isEdit
+          ? 'Changing bed dimensions updates the 2D blueprint layout and changes the physical scale baseline for future Vision AI photo analyses.'
+          : 'Exact physical dimensions power the scaled 2D bed blueprint and serve as the real-world scale ruler for Vision AI photo growth tracking.'}
       </p>
 
       {error && (
         <div className="mb-3 rounded border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
           {error}
+        </div>
+      )}
+
+      {outOfBoundsPlants.length > 0 && (
+        <div className="mb-3 flex items-start gap-2 rounded border border-[var(--warn)]/30 bg-[#fef6ec] px-3 py-2 text-xs text-[var(--warn)]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {outOfBoundsPlants.length === 1
+              ? `${outOfBoundsPlants[0]!.name} has coordinates outside the new bed dimensions`
+              : `${outOfBoundsPlants.length} plants (${outOfBoundsPlants.map((p) => p.name).join(', ')}) have coordinates outside the new bed dimensions`}
+            — they will clamp to the blueprint edge until repositioned.
+          </span>
         </div>
       )}
 
@@ -164,7 +194,7 @@ export function BedFormPanel({
             <option value="shade">Shade</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)] sm:col-span-2">
           Soil / Mix
           <input
             type="text"
@@ -174,13 +204,14 @@ export function BedFormPanel({
             className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)] sm:col-span-2 lg:col-span-4">
           Notes
-          <input
-            type="text"
+          <textarea
+            rows={2}
+            maxLength={4000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Drip timer 06:00 daily"
+            placeholder="Drip timer 06:00 daily, companion planting plan, shade cloth schedule..."
             className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
           />
         </label>

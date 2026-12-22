@@ -20,9 +20,9 @@ export function BedsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: BedFormPayload) => {
+    mutationFn: (payload: BedFormPayload) => api.createBed(activeLocationId!, payload),
+    onMutate: () => {
       setFormError(null);
-      return api.createBed(activeLocationId!, { ...payload });
     },
     onSuccess: async () => {
       await Promise.all([

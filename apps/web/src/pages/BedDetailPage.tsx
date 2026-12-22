@@ -232,9 +232,9 @@ export function BedDetailPage() {
   });
 
   const updateBedMutation = useMutation({
-    mutationFn: (payload: BedFormPayload) => {
+    mutationFn: (payload: BedFormPayload) => api.updateBed(bedId!, payload),
+    onMutate: () => {
       setBedFormError(null);
-      return api.updateBed(bedId!, { ...payload });
     },
     onSuccess: async () => {
       await Promise.all([
@@ -412,11 +412,10 @@ export function BedDetailPage() {
           <button
             type="button"
             onClick={() => {
+              const next = !showEditBed;
               setBedFormError(null);
-              setShowEditBed((v) => {
-                if (!v) setLogMode(null);
-                return !v;
-              });
+              setShowEditBed(next);
+              if (next) setLogMode(null);
             }}
             className={`inline-flex items-center gap-1.5 rounded px-3 py-2 text-xs font-semibold ${
               showEditBed
@@ -474,6 +473,7 @@ export function BedDetailPage() {
           <BedFormPanel
             key={bed.id}
             initialBed={bed}
+            existingPlants={plants}
             isSubmitting={updateBedMutation.isPending}
             error={bedFormError}
             onSubmit={(payload) => updateBedMutation.mutate(payload)}

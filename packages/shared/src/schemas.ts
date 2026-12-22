@@ -299,6 +299,7 @@ export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 export type WeatherDayInput = z.infer<typeof weatherDayInputSchema>;
 export type CreateTreeInput = z.infer<typeof createTreeSchema>;
 export type CreateBedInput = z.infer<typeof createBedSchema>;
+export type UpdateBedInput = z.infer<typeof updateBedSchema>;
 export type CreateBedPlantInput = z.infer<typeof createBedPlantSchema>;
 export type UpdateBedPlantInput = z.infer<typeof updateBedPlantSchema>;
 export type CreateHarvestInput = z.infer<typeof createHarvestSchema>;
