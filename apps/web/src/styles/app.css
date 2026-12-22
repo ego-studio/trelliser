@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+:root {
+  --rail-bg: #1c2b26;
+  --rail-surface: #263b34;
+  --rail-border: #2d4039;
+  --rail-text: #e6efe9;
+  --rail-muted: #a6bbb1;
+
+  --canvas: #f6f7f4;
+  --surface: #ffffff;
+  --surface-subtle: #fafbf9;
+  --border: #d5ddd7;
+  --divider: #e7ece8;
+
+  --ink: #1c2b26;
+  --ink-secondary: #4a5e56;
+  --ink-muted: #5c7068;
+
+  --growth: #1d6f42;
+  --growth-hover: #165934;
+  --growth-soft: #eaf4ee;
+
+  --harvest: #c2522b;
+  --harvest-hover: #a64321;
+  --harvest-soft: #fbece7;
+
+  --water: #3a6ea5;
+  --water-soft: #eaf2fa;
+
+  --warn: #b4690e;
+  --warn-soft: #fef4e5;
+
+  --danger: #b42318;
+  --danger-soft: #feeceb;
+}
+
+@layer base {
+  html {
+    font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--canvas);
+    color: var(--ink);
+  }
+
+  ::selection {
+    background-color: #d6eadf;
+    color: #1c2b26;
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--growth);
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--growth);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--canvas);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #c1ccc5;
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #9eb0a5;
+  }
+}
+
+.font-data {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.blueprint-grid {
+  background-color: #fafbf9;
+  background-image:
+    linear-gradient(#e3eae5 1px, transparent 1px),
+    linear-gradient(90deg, #e3eae5 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-reveal {
+  animation: panel-reveal 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}

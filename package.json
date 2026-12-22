@@ -1,0 +1,30 @@
+{
+  "name": "trelliser",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "vp run -r --parallel dev",
+    "dev:api": "pnpm --filter @trelliser/api dev",
+    "dev:web": "pnpm --filter @trelliser/web dev",
+    "build": "vp run -r build",
+    "check": "vp check",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "test": "vp test run",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @trelliser/api db:generate",
+    "db:migrate": "pnpm --filter @trelliser/api db:migrate",
+    "docker:dev:up": "docker compose -f docker-compose.dev.yml up -d",
+    "docker:dev:down": "docker compose -f docker-compose.dev.yml down"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vite-plus": "^1.11.1"
+  }
+}
