@@ -66,6 +66,10 @@ export function buildOpenApiSpec() {
       '/api/v1/beds/{bedId}/plants': {
         post: { summary: 'Add an individual plant/planting onto a bed' },
       },
+      '/api/v1/beds/{bedId}/plants/{plantId}': {
+        patch: { summary: 'Update an individual plant/planting on a bed' },
+        delete: { summary: 'Remove an individual plant/planting from a bed' },
+      },
       '/api/v1/beds/{bedId}/harvests': {
         post: { summary: 'Log a bed/plant harvest (quantity and weightGrams)' },
       },

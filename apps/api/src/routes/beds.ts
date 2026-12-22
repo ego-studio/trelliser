@@ -26,6 +26,7 @@ import {
   requireWebOrApiAuth,
 } from '../auth/middleware.js';
 import type { AppVariables } from '../auth/types.js';
+import { resolveMeasurementPlantNames, updateBedPlant } from '../services/bed-plants.js';
 import { analyzeBedPhotoGrowth } from '../services/growth-vision.js';
 
 export const bedRoutes = new Hono<{ Variables: AppVariables }>();
@@ -169,7 +170,7 @@ bedRoutes.get('/beds/:bedId', requireScope('read'), async (c) => {
     careLogs: bedCare,
     photos: bedPhotos,
     analyses,
-    measurements,
+    measurements: resolveMeasurementPlantNames(plants, measurements),
   });
 });
 
@@ -231,13 +232,9 @@ bedRoutes.patch('/beds/:bedId/plants/:plantId', requireScope('write'), async (c)
   await assertLocationAccess(auth, bed.locationId, 'editor');
 
   const body = updateBedPlantSchema.parse(await c.req.json());
-  const [updated] = await db
-    .update(bedPlants)
-    .set({ ...body, updatedAt: new Date() })
-    .where(and(eq(bedPlants.id, plantId), eq(bedPlants.bedId, bedId)))
-    .returning();
-
+  const updated = await updateBedPlant(bedId, plantId, body);
   if (!updated) throw new HttpError(404, 'Bed plant not found');
+
   return c.json({ plant: updated });
 });
 

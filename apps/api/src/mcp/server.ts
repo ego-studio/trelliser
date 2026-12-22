@@ -3,7 +3,12 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { careTypeSchema, plantTypeSchema, pruneTypeSchema } from '@trelliser/shared';
+import {
+  careTypeSchema,
+  plantTypeSchema,
+  pruneTypeSchema,
+  updateBedPlantSchema,
+} from '@trelliser/shared';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import {
@@ -24,6 +29,7 @@ import {
   requireMcpOidcAuth,
 } from '../auth/middleware.js';
 import type { AppVariables, AuthContext } from '../auth/types.js';
+import { resolveMeasurementPlantNames, updateBedPlant } from '../services/bed-plants.js';
 import { analyzeBedPhotoGrowth } from '../services/growth-vision.js';
 import { upsertWeatherDays } from '../services/weather.js';
 
@@ -246,7 +252,14 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
           {
             type: 'text',
             text: JSON.stringify(
-              { bed, plants, harvests: h, careLogs: c, analyses, measurements },
+              {
+                bed,
+                plants,
+                harvests: h,
+                careLogs: c,
+                analyses,
+                measurements: resolveMeasurementPlantNames(plants, measurements),
+              },
               null,
               2,
             ),
@@ -380,6 +393,24 @@ function createScopedMcpServer(auth: AuthContext): McpServer {
         .values({ bedId, ...rest })
         .returning();
       return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'update_bed_plant',
+    'Update an existing plant or planting group on a plant bed (name, variety, count, status, dates, coordinates, footprint, or notes).',
+    {
+      bedId: z.string().uuid(),
+      plantId: z.string().uuid(),
+      ...updateBedPlantSchema.shape,
+    },
+    async ({ bedId, plantId, ...updates }) => {
+      const bed = await db.query.plantBeds.findFirst({ where: eq(plantBeds.id, bedId) });
+      if (!bed) throw new Error('Plant bed not found');
+      await assertLocationAccess(auth, bed.locationId, 'editor');
+      const updated = await updateBedPlant(bedId, plantId, updates);
+      if (!updated) throw new Error('Bed plant not found');
+      return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
     },
   );
 

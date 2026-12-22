@@ -6,6 +6,7 @@ import {
   Camera,
   Crosshair,
   Droplets,
+  Pencil,
   Plus,
   Scale,
   Sparkles,
@@ -37,19 +38,28 @@ export function BedDetailPage() {
 
   const [logMode, setLogMode] = useState<QuickLogMode | null>(null);
   const [activeTab, setActiveTab] = useState<'plants' | 'growth' | 'harvests' | 'care'>('plants');
+  const [growthMetric, setGrowthMetric] = useState<'both' | 'height' | 'spread'>('both');
   const [selectedPlantId, setSelectedPlantId] = useState<string | null>(null);
-  const [showAddPlant, setShowAddPlant] = useState(false);
-  const [placementMode, setPlacementMode] = useState(false);
+  const [plantFormMode, setPlantFormMode] = useState<
+    { type: 'add' } | { type: 'edit'; plantId: string } | null
+  >(null);
+  const [placementTarget, setPlacementTarget] = useState<
+    { kind: 'form' } | { kind: 'move'; plantId: string } | null
+  >(null);
 
-  // Add plant form state
+  // Add / Edit plant form state
   const [pName, setPName] = useState('');
   const [pType, setPType] = useState('vegetable');
   const [pVariety, setPVariety] = useState('');
   const [pCount, setPCount] = useState('4');
   const [pStatus, setPStatus] = useState('growing');
+  const [pPlantedDate, setPPlantedDate] = useState('');
+  const [pExpectedHarvestDate, setPExpectedHarvestDate] = useState('');
   const [pPosX, setPPosX] = useState('');
   const [pPosY, setPPosY] = useState('');
   const [pFootprint, setPFootprint] = useState('35');
+  const [pNotes, setPNotes] = useState('');
+  const [plantFormError, setPlantFormError] = useState<string | null>(null);
 
   // Manual growth override form
   const [mPlantId, setMPlantId] = useState('');
@@ -66,26 +76,100 @@ export function BedDetailPage() {
     enabled: Boolean(bedId),
   });
 
+  const buildPlantPayload = () => ({
+    name: pName.trim(),
+    plantType: pType,
+    variety: pVariety.trim() || null,
+    count: Math.max(1, Number(pCount) || 1),
+    status: pStatus,
+    plantedDate: pPlantedDate || null,
+    expectedHarvestDate: pExpectedHarvestDate || null,
+    posXCm: pPosX.trim() !== '' ? Number(pPosX) : null,
+    posYCm: pPosY.trim() !== '' ? Number(pPosY) : null,
+    footprintCm: pFootprint.trim() !== '' ? Number(pFootprint) : null,
+    notes: pNotes.trim() || null,
+  });
+
+  const resetPlantForm = () => {
+    setPName('');
+    setPType('vegetable');
+    setPVariety('');
+    setPCount('4');
+    setPStatus('growing');
+    setPPlantedDate('');
+    setPExpectedHarvestDate('');
+    setPPosX('');
+    setPPosY('');
+    setPFootprint('35');
+    setPNotes('');
+    setPlantFormError(null);
+  };
+
+  const openAddPlantForm = () => {
+    if (plantFormMode?.type === 'add') {
+      setPlantFormMode(null);
+      setPlacementTarget(null);
+      return;
+    }
+    resetPlantForm();
+    setPlantFormMode({ type: 'add' });
+    setPlacementTarget(null);
+    setActiveTab('plants');
+  };
+
+  const openEditPlantForm = (plant: BedPlantItem) => {
+    setPName(plant.name);
+    setPType(plant.plantType);
+    setPVariety(plant.variety ?? '');
+    setPCount(String(plant.count));
+    setPStatus(plant.status);
+    setPPlantedDate(plant.plantedDate ?? '');
+    setPExpectedHarvestDate(plant.expectedHarvestDate ?? '');
+    setPPosX(plant.posXCm != null ? String(plant.posXCm) : '');
+    setPPosY(plant.posYCm != null ? String(plant.posYCm) : '');
+    setPFootprint(plant.footprintCm != null ? String(plant.footprintCm) : '');
+    setPNotes(plant.notes ?? '');
+    setPlantFormError(null);
+    setSelectedPlantId(plant.id);
+    setPlantFormMode({ type: 'edit', plantId: plant.id });
+    setPlacementTarget(null);
+    setActiveTab('plants');
+  };
+
   const addPlantMutation = useMutation({
-    mutationFn: () =>
-      api.addBedPlant(bedId!, {
-        name: pName.trim(),
-        plantType: pType,
-        variety: pVariety.trim() || null,
-        count: Number(pCount) || 1,
-        status: pStatus,
-        posXCm: pPosX ? Number(pPosX) : null,
-        posYCm: pPosY ? Number(pPosY) : null,
-        footprintCm: pFootprint ? Number(pFootprint) : null,
-      }),
+    mutationFn: () => {
+      setPlantFormError(null);
+      return api.addBedPlant(bedId!, buildPlantPayload());
+    },
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['bed', bedId] });
-      setPName('');
-      setPVariety('');
-      setPPosX('');
-      setPPosY('');
-      setShowAddPlant(false);
-      setPlacementMode(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['bed', bedId] }),
+        qc.invalidateQueries({ queryKey: ['beds'] }),
+      ]);
+      resetPlantForm();
+      setPlantFormMode(null);
+      setPlacementTarget(null);
+    },
+    onError: (err) => {
+      setPlantFormError(err instanceof Error ? err.message : 'Failed to add plant');
+    },
+  });
+
+  const updatePlantMutation = useMutation({
+    mutationFn: (plantId: string) => {
+      setPlantFormError(null);
+      return api.updateBedPlant(bedId!, plantId, buildPlantPayload());
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['bed', bedId] }),
+        qc.invalidateQueries({ queryKey: ['beds'] }),
+      ]);
+      setPlantFormMode(null);
+      setPlacementTarget(null);
+    },
+    onError: (err) => {
+      setPlantFormError(err instanceof Error ? err.message : 'Failed to update plant');
     },
   });
 
@@ -97,7 +181,20 @@ export function BedDetailPage() {
 
   const deletePlantMutation = useMutation({
     mutationFn: (plantId: string) => api.deleteBedPlant(bedId!, plantId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bed', bedId] }),
+    onSuccess: async (_res, plantId) => {
+      if (selectedPlantId === plantId) setSelectedPlantId(null);
+      if (placementTarget?.kind === 'move' && placementTarget.plantId === plantId) {
+        setPlacementTarget(null);
+      }
+      if (plantFormMode?.type === 'edit' && plantFormMode.plantId === plantId) {
+        setPlantFormMode(null);
+        setPlacementTarget(null);
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['bed', bedId] }),
+        qc.invalidateQueries({ queryKey: ['beds'] }),
+      ]);
+    },
   });
 
   const analyzePhotoMutation = useMutation({
@@ -139,6 +236,10 @@ export function BedDetailPage() {
     },
   });
 
+  const plantById = useMemo(() => {
+    return new Map((data?.plants ?? []).map((p) => [p.id, p]));
+  }, [data?.plants]);
+
   const latestMeasurementByPlant = useMemo(() => {
     const map = new Map<string, PlantGrowthMeasurement>();
     for (const m of data?.measurements ?? []) {
@@ -149,31 +250,70 @@ export function BedDetailPage() {
     return map;
   }, [data?.measurements]);
 
-  // Build time-series growth chart grouped by date across plants
-  const growthChartData = useMemo(() => {
-    const byDate = new Map<string, Record<string, string | number>>();
-    for (const m of data?.measurements ?? []) {
-      if (m.estimatedHeightCm == null) continue;
-      const day = new Date(m.measuredAt).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-      });
-      const row = byDate.get(day) ?? { date: day };
-      row[m.plantName] = m.estimatedHeightCm;
-      byDate.set(day, row);
-    }
-    return Array.from(byDate.values());
-  }, [data?.measurements]);
+  const lengthUnit = unitSystem === 'imperial' ? 'in' : 'cm';
 
-  const measuredPlantNames = useMemo(() => {
-    return Array.from(
-      new Set(
-        (data?.measurements ?? [])
-          .filter((m) => m.estimatedHeightCm != null)
-          .map((m) => m.plantName),
-      ),
-    );
-  }, [data?.measurements]);
+  // Build time-series growth chart keyed by stable plant ID and bucketed by ISO date (YYYY-MM-DD)
+  const { growthChartData, measuredPlantSeries } = useMemo(() => {
+    const byIsoDate = new Map<string, { measuredDate: Date; row: Record<string, string | number> }>();
+    const seriesMap = new Map<
+      string,
+      { label: string; hasHeight: boolean; hasSpread: boolean }
+    >();
+    const years = new Set<number>();
+    const convertLength = (cm: number) =>
+      unitSystem === 'imperial' ? Number((cm / 2.54).toFixed(1)) : Number(cm.toFixed(1));
+
+    for (const m of data?.measurements ?? []) {
+      if (m.estimatedHeightCm == null && m.estimatedSpreadCm == null) continue;
+      const seriesKey = m.bedPlantId ?? `unlinked:${m.plantName}`;
+      const label = (m.bedPlantId && plantById.get(m.bedPlantId)?.name) || m.plantName;
+      const existing = seriesMap.get(seriesKey) ?? {
+        label,
+        hasHeight: false,
+        hasSpread: false,
+      };
+      existing.label = label;
+
+      const measuredDate = new Date(m.measuredAt);
+      const yyyy = measuredDate.getFullYear();
+      const mm = String(measuredDate.getMonth() + 1).padStart(2, '0');
+      const dd = String(measuredDate.getDate()).padStart(2, '0');
+      const isoDay = `${yyyy}-${mm}-${dd}`;
+      years.add(yyyy);
+
+      const entry = byIsoDate.get(isoDay) ?? { measuredDate, row: { isoDate: isoDay } };
+      if (m.estimatedHeightCm != null) {
+        entry.row[`${seriesKey}::height`] = convertLength(m.estimatedHeightCm);
+        existing.hasHeight = true;
+      }
+      if (m.estimatedSpreadCm != null) {
+        entry.row[`${seriesKey}::spread`] = convertLength(m.estimatedSpreadCm);
+        existing.hasSpread = true;
+      }
+      seriesMap.set(seriesKey, existing);
+      byIsoDate.set(isoDay, entry);
+    }
+
+    const includeYear = years.size > 1;
+    const rows = Array.from(byIsoDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, { measuredDate, row }]) => ({
+        ...row,
+        date: measuredDate.toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          ...(includeYear ? { year: 'numeric' } : {}),
+        }),
+      }));
+
+    return {
+      growthChartData: rows,
+      measuredPlantSeries: Array.from(seriesMap.entries()).map(([key, info]) => ({
+        key,
+        ...info,
+      })),
+    };
+  }, [data?.measurements, plantById, unitSystem]);
 
   if (isLoading) {
     return <div className="p-7 text-sm text-[var(--ink-secondary)]">Loading plant bed...</div>;
@@ -193,22 +333,35 @@ export function BedDetailPage() {
   const { bed, plants, harvests, careLogs, photos, analyses, measurements } = data;
   const latestAnalysis = analyses.find((a) => a.status === 'completed') ?? null;
   const selectedPlant = plants.find((p) => p.id === selectedPlantId) ?? null;
+  const editingPlant =
+    plantFormMode?.type === 'edit'
+      ? (plants.find((p) => p.id === plantFormMode.plantId) ?? null)
+      : null;
 
   const handleCoordinateClick = (x: number, y: number) => {
-    if (showAddPlant) {
+    if (!placementTarget) return;
+    if (placementTarget.kind === 'form') {
       setPPosX(String(x));
       setPPosY(String(y));
-      setPlacementMode(false);
-    } else if (selectedPlant) {
-      movePlantMutation.mutate({ plantId: selectedPlant.id, x, y });
-      setPlacementMode(false);
+      setPlacementTarget(null);
+      return;
     }
+    movePlantMutation.mutate({ plantId: placementTarget.plantId, x, y });
+    if (plantFormMode?.type === 'edit' && plantFormMode.plantId === placementTarget.plantId) {
+      setPPosX(String(x));
+      setPPosY(String(y));
+    }
+    setPlacementTarget(null);
   };
 
-  const handleAddPlantSubmit = (e: FormEvent) => {
+  const handlePlantFormSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!pName.trim()) return;
-    addPlantMutation.mutate();
+    if (plantFormMode?.type === 'edit') {
+      updatePlantMutation.mutate(plantFormMode.plantId);
+    } else {
+      addPlantMutation.mutate();
+    }
   };
 
   const CHART_COLORS = ['#1D6F42', '#C2522B', '#3A6EA5', '#B4690E', '#6B4E71', '#2B7A78'];
@@ -286,27 +439,55 @@ export function BedDetailPage() {
               <h2 className="text-sm font-bold text-[var(--ink)]">
                 Interactive 2D Bed Map (Scale Baseline)
               </h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {selectedPlant && (
-                  <button
-                    type="button"
-                    onClick={() => setPlacementMode((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
-                      placementMode
-                        ? 'bg-[var(--growth)] text-white'
-                        : 'border border-[var(--border)] bg-white text-[var(--ink)]'
-                    }`}
-                  >
-                    <Crosshair className="h-3.5 w-3.5" />
-                    {placementMode ? `Click grid to place ${selectedPlant.name}` : `Move ${selectedPlant.name}`}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingPlant?.id === selectedPlant.id) {
+                          setPlantFormMode(null);
+                          setPlacementTarget(null);
+                        } else {
+                          openEditPlantForm(selectedPlant);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
+                        editingPlant?.id === selectedPlant.id
+                          ? 'bg-[var(--ink)] text-white'
+                          : 'border border-[var(--border)] bg-white text-[var(--ink)] hover:bg-[#eef2ef]'
+                      }`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit {selectedPlant.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPlacementTarget((curr) =>
+                          curr?.kind === 'move' && curr.plantId === selectedPlant.id
+                            ? null
+                            : { kind: 'move', plantId: selectedPlant.id },
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
+                        placementTarget?.kind === 'move' &&
+                        placementTarget.plantId === selectedPlant.id
+                          ? 'bg-[var(--growth)] text-white'
+                          : 'border border-[var(--border)] bg-white text-[var(--ink)] hover:bg-[#eef2ef]'
+                      }`}
+                    >
+                      <Crosshair className="h-3.5 w-3.5" />
+                      {placementTarget?.kind === 'move' &&
+                      placementTarget.plantId === selectedPlant.id
+                        ? `Click grid to place ${selectedPlant.name}`
+                        : `Move ${selectedPlant.name}`}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowAddPlant((v) => !v);
-                    setActiveTab('plants');
-                  }}
+                  onClick={openAddPlantForm}
                   className="inline-flex items-center gap-1 rounded bg-[var(--growth)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--growth-hover)]"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Plant
@@ -321,11 +502,14 @@ export function BedDetailPage() {
               plants={plants}
               latestMeasurements={latestMeasurementByPlant}
               selectedPlantId={selectedPlantId}
-              onSelectPlant={(p: BedPlantItem) =>
-                setSelectedPlantId((curr) => (curr === p.id ? null : p.id))
-              }
-              onClickCoordinates={placementMode ? handleCoordinateClick : undefined}
-              placementMode={placementMode}
+              onSelectPlant={(p: BedPlantItem) => {
+                setSelectedPlantId((curr) => (curr === p.id ? null : p.id));
+                setPlacementTarget((curr) =>
+                  curr?.kind === 'move' && curr.plantId !== p.id ? null : curr,
+                );
+              }}
+              onClickCoordinates={placementTarget ? handleCoordinateClick : undefined}
+              placementMode={Boolean(placementTarget)}
               unitSystem={unitSystem}
             />
           </div>
@@ -449,26 +633,41 @@ export function BedDetailPage() {
         {/* Plants Tab */}
         {activeTab === 'plants' && (
           <div className="flex flex-col gap-4">
-            {showAddPlant && (
+            {plantFormMode && (
               <form
-                onSubmit={handleAddPlantSubmit}
+                onSubmit={handlePlantFormSubmit}
                 className="panel-reveal rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5"
               >
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[var(--ink)]">Add Plant to {bed.name}</h3>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[var(--ink)]">
+                    {plantFormMode.type === 'edit'
+                      ? `Edit ${editingPlant?.name ?? 'Plant'}`
+                      : `Add Plant to ${bed.name}`}
+                  </h3>
                   <button
                     type="button"
-                    onClick={() => setPlacementMode((v) => !v)}
+                    onClick={() =>
+                      setPlacementTarget((curr) =>
+                        curr?.kind === 'form' ? null : { kind: 'form' },
+                      )
+                    }
                     className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
-                      placementMode
+                      placementTarget?.kind === 'form'
                         ? 'bg-[var(--growth)] text-white'
                         : 'border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink)]'
                     }`}
                   >
                     <Crosshair className="h-3.5 w-3.5" />
-                    {placementMode ? 'Click blueprint above...' : 'Pick X/Y on blueprint'}
+                    {placementTarget?.kind === 'form'
+                      ? 'Click blueprint above...'
+                      : 'Pick X/Y on blueprint'}
                   </button>
                 </div>
+                {plantFormError && (
+                  <div className="mb-3 rounded border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                    {plantFormError}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
                     Plant Name *
@@ -528,12 +727,44 @@ export function BedDetailPage() {
                       <option value="fruiting">Fruiting</option>
                       <option value="harvesting">Harvesting</option>
                       <option value="finished">Finished</option>
+                      <option value="failed">Failed</option>
                     </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+                    Planted Date
+                    <input
+                      type="date"
+                      value={pPlantedDate}
+                      onChange={(e) => setPPlantedDate(e.target.value)}
+                      className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+                    Expected Harvest
+                    <input
+                      type="date"
+                      value={pExpectedHarvestDate}
+                      onChange={(e) => setPExpectedHarvestDate(e.target.value)}
+                      className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+                    Spread / Footprint (cm)
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={pFootprint}
+                      onChange={(e) => setPFootprint(e.target.value)}
+                      placeholder="35"
+                      className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
+                    />
                   </label>
                   <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
                     Bed X (cm from left)
                     <input
                       type="number"
+                      min="0"
                       step="any"
                       value={pPosX}
                       onChange={(e) => setPPosX(e.target.value)}
@@ -545,6 +776,7 @@ export function BedDetailPage() {
                     Bed Y (cm from top)
                     <input
                       type="number"
+                      min="0"
                       step="any"
                       value={pPosY}
                       onChange={(e) => setPPosY(e.target.value)}
@@ -552,31 +784,41 @@ export function BedDetailPage() {
                       className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)]">
-                    Spread / Footprint (cm)
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-secondary)] sm:col-span-2">
+                    Notes
                     <input
-                      type="number"
-                      step="any"
-                      value={pFootprint}
-                      onChange={(e) => setPFootprint(e.target.value)}
-                      className="font-data rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
+                      type="text"
+                      value={pNotes}
+                      onChange={(e) => setPNotes(e.target.value)}
+                      placeholder="Spacing, trellis support, companion plants..."
+                      className="rounded border border-[var(--border)] px-3 py-2 text-sm text-[var(--ink)]"
                     />
                   </label>
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowAddPlant(false)}
+                    onClick={() => {
+                      setPlantFormMode(null);
+                      setPlacementTarget(null);
+                      setPlantFormError(null);
+                    }}
                     className="rounded border border-[var(--border)] px-3 py-1.5 text-xs font-semibold"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={addPlantMutation.isPending}
-                    className="rounded bg-[var(--growth)] px-4 py-1.5 text-xs font-semibold text-white"
+                    disabled={addPlantMutation.isPending || updatePlantMutation.isPending}
+                    className="rounded bg-[var(--growth)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--growth-hover)] disabled:opacity-50"
                   >
-                    {addPlantMutation.isPending ? 'Adding...' : 'Save Plant'}
+                    {plantFormMode.type === 'edit'
+                      ? updatePlantMutation.isPending
+                        ? 'Saving...'
+                        : 'Save Changes'
+                      : addPlantMutation.isPending
+                        ? 'Adding...'
+                        : 'Save Plant'}
                   </button>
                 </div>
               </form>
@@ -604,10 +846,16 @@ export function BedDetailPage() {
                     <tbody className="divide-y divide-[var(--divider)]">
                       {plants.map((p) => {
                         const m = latestMeasurementByPlant.get(p.id);
+                        const isEditingRow =
+                          plantFormMode?.type === 'edit' && plantFormMode.plantId === p.id;
                         return (
                           <tr
                             key={p.id}
-                            className={selectedPlantId === p.id ? 'bg-[var(--growth-soft)]/40' : ''}
+                            className={
+                              isEditingRow || selectedPlantId === p.id
+                                ? 'bg-[var(--growth-soft)]/40'
+                                : ''
+                            }
                           >
                             <td className="px-4 py-2.5">
                               <button
@@ -618,8 +866,19 @@ export function BedDetailPage() {
                                 {p.name}
                               </button>
                               <div className="text-xs text-[var(--ink-secondary)]">
-                                {[p.plantType, p.variety].filter(Boolean).join(' · ')}
+                                {[
+                                  p.plantType,
+                                  p.variety,
+                                  p.plantedDate && `Planted ${p.plantedDate}`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                               </div>
+                              {p.notes && (
+                                <div className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                                  {p.notes}
+                                </div>
+                              )}
                             </td>
                             <td className="font-data px-4 py-2.5 text-right">{p.count}</td>
                             <td className="font-data px-4 py-2.5 text-xs text-[var(--ink-secondary)]">
@@ -643,14 +902,34 @@ export function BedDetailPage() {
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => deletePlantMutation.mutate(p.id)}
-                                className="rounded p-1 text-[var(--ink-muted)] hover:text-[var(--danger)]"
-                                aria-label={`Remove ${p.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditPlantForm(p)}
+                                  className={`rounded p-1 transition-colors ${
+                                    isEditingRow
+                                      ? 'bg-[var(--growth-soft)] text-[var(--growth)]'
+                                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                                  }`}
+                                  aria-label={`Edit ${p.name}`}
+                                  title={`Edit ${p.name}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm(`Remove "${p.name}" from ${bed.name}?`)) {
+                                      deletePlantMutation.mutate(p.id);
+                                    }
+                                  }}
+                                  className="rounded p-1 text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                                  aria-label={`Remove ${p.name}`}
+                                  title={`Remove ${p.name}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -679,27 +958,104 @@ export function BedDetailPage() {
             {/* Growth Progression Curve */}
             {growthChartData.length > 0 && (
               <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
-                <h3 className="mb-3 text-sm font-bold text-[var(--ink)]">
-                  Estimated Plant Height Progression (cm)
-                </h3>
-                <div className="h-60 w-full">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[var(--ink)]">
+                      Estimated Plant Growth Progression ({lengthUnit})
+                    </h3>
+                    {growthMetric === 'both' && (
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        Solid line: height · Dashed line: spread
+                      </p>
+                    )}
+                  </div>
+                  <div className="inline-flex rounded border border-[var(--border)] bg-[var(--canvas)] p-0.5 text-xs">
+                    {(
+                      [
+                        ['both', 'Height & Spread'],
+                        ['height', 'Height'],
+                        ['spread', 'Spread'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setGrowthMetric(mode)}
+                        className={`rounded px-2.5 py-1 font-semibold transition-colors ${
+                          growthMetric === mode
+                            ? 'bg-white text-[var(--ink)] shadow-2xs'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={growthChartData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E7ECE8" />
                       <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#4A5E56' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#4A5E56' }} />
-                      <Tooltip />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: '#4A5E56' }}
+                        unit={` ${lengthUnit}`}
+                        width={52}
+                      />
+                      <Tooltip
+                        formatter={(value) =>
+                          typeof value === 'number' ? `${value} ${lengthUnit}` : value
+                        }
+                      />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      {measuredPlantNames.map((plantName, idx) => (
-                        <Line
-                          key={plantName}
-                          type="monotone"
-                          dataKey={plantName}
-                          stroke={CHART_COLORS[idx % CHART_COLORS.length]}
-                          strokeWidth={2}
-                          dot={{ r: 3.5 }}
-                        />
-                      ))}
+                      {measuredPlantSeries.flatMap((series, idx) => {
+                        const color = CHART_COLORS[idx % CHART_COLORS.length];
+                        const lines = [];
+                        if (
+                          (growthMetric === 'both' || growthMetric === 'height') &&
+                          series.hasHeight
+                        ) {
+                          lines.push(
+                            <Line
+                              key={`${series.key}::height`}
+                              type="monotone"
+                              dataKey={`${series.key}::height`}
+                              name={
+                                growthMetric === 'both'
+                                  ? `${series.label} (Height)`
+                                  : series.label
+                              }
+                              stroke={color}
+                              strokeWidth={2}
+                              dot={{ r: 3.5 }}
+                              connectNulls
+                            />,
+                          );
+                        }
+                        if (
+                          (growthMetric === 'both' || growthMetric === 'spread') &&
+                          series.hasSpread
+                        ) {
+                          lines.push(
+                            <Line
+                              key={`${series.key}::spread`}
+                              type="monotone"
+                              dataKey={`${series.key}::spread`}
+                              name={
+                                growthMetric === 'both'
+                                  ? `${series.label} (Spread)`
+                                  : series.label
+                              }
+                              stroke={color}
+                              strokeWidth={2}
+                              strokeDasharray={growthMetric === 'both' ? '5 4' : undefined}
+                              dot={{ r: 3 }}
+                              connectNulls
+                            />,
+                          );
+                        }
+                        return lines;
+                      })}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -868,7 +1224,7 @@ export function BedDetailPage() {
                               {new Date(m.measuredAt).toLocaleDateString()}
                             </td>
                             <td className="px-4 py-2 font-semibold text-[var(--ink)]">
-                              {m.plantName}
+                              {(m.bedPlantId && plantById.get(m.bedPlantId)?.name) || m.plantName}
                             </td>
                             <td className="font-data px-4 py-2 text-right">
                               {formatLengthCm(m.estimatedHeightCm, unitSystem)}

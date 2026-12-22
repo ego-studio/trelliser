@@ -281,22 +281,21 @@ export async function analyzeBedPhotoGrowth(params: {
 
     if (!analysis) throw new Error('Failed to store growth analysis');
 
-    const validPlantIds = new Set(plants.map((p) => p.id));
+    const plantById = new Map(plants.map((p) => [p.id, p]));
     const insertedMeasurements: Array<typeof plantGrowthMeasurements.$inferSelect> = [];
 
     for (const item of validated.plants) {
-      const matchedId =
-        item.bedPlantId && validPlantIds.has(item.bedPlantId)
-          ? item.bedPlantId
-          : (plants.find((p) => p.name.toLowerCase() === item.plantName.toLowerCase())?.id ?? null);
+      const matchedPlant =
+        (item.bedPlantId ? plantById.get(item.bedPlantId) : undefined) ??
+        plants.find((p) => p.name.toLowerCase() === item.plantName.toLowerCase());
 
       const [m] = await db
         .insert(plantGrowthMeasurements)
         .values({
           analysisId: analysis.id,
           bedId: bed.id,
-          bedPlantId: matchedId,
-          plantName: item.plantName,
+          bedPlantId: matchedPlant?.id ?? null,
+          plantName: matchedPlant?.name ?? item.plantName,
           photoId: photo.id,
           measuredAt: photo.takenAt,
           estimatedHeightCm: item.estimatedHeightCm,
